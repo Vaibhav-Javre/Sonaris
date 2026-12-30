@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SONARIS — 3D Acoustic Gunshot Detection</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+  <div id="labels-layer"></div>
+
+  <!-- Minimal Top-Left Brand & Status -->
+  <header class="hud-panel hud-brand">
+    <div class="brand-row">
+      <div class="brand-dot" id="status-dot"></div>
+      <div>
+        <h1>SONARIS</h1>
+        <span class="status-text" id="status-text">MONITORING</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Compact Right Monitoring Panel -->
+  <aside class="hud-panel hud-telemetry">
+    <div class="panel-header">CENTRAL MONITORING</div>
+    <div class="panel-body">
+      <div class="alert-box" id="alert-box">
+        <div class="alert-title" id="alert-title">AREA CLEAR</div>
+        <div class="alert-sub" id="alert-sub">6 sensor nodes active</div>
+      </div>
+
+      <div class="metrics-grid">
+        <div class="metric-card">
+          <span class="metric-label">BEARING</span>
+          <span class="metric-value" id="val-bearing">—</span>
+        </div>
+        <div class="metric-card">
+          <span class="metric-label">DISTANCE</span>
+          <span class="metric-value" id="val-distance">—</span>
+        </div>
+        <div class="metric-card">
+          <span class="metric-label">CONFIDENCE</span>
+          <span class="metric-value" id="val-confidence">—</span>
+        </div>
+        <div class="metric-card">
+          <span class="metric-label">LATENCY</span>
+          <span class="metric-value" id="val-latency">—</span>
+        </div>
+      </div>
+
+      <div class="info-row">
+        <span class="info-label">GPS</span>
+        <span class="info-value mono" id="val-gps">34.0522° N, 74.8010° E</span>
+      </div>
+
+      <div class="section-title">SENSOR NODES (TDOA)</div>
+      <div class="node-list" id="node-list"></div>
+    </div>
+  </aside>
+
+  <!-- Simplified Bottom Control Bar -->
+  <footer class="hud-panel hud-controls">
+    <label class="ctrl-label" for="shooter-select">SHOOTER</label>
+    <select id="shooter-select" class="select-input">
+      <option value="0">North-East Ridge</option>
+      <option value="1">West Forest</option>
+      <option value="2">South-East Hill</option>
+      <option value="3">North Valley Pass</option>
+      <option value="custom">Custom Position</option>
+    </select>
+
+    <button class="btn" id="btn-place">Place Shooter</button>
+    <button class="btn btn-fire" id="btn-fire">FIRE SHOT</button>
+
+    <div class="divider"></div>
+
+    <button class="btn btn-sm active" data-cam="overview">Overview</button>
+    <button class="btn btn-sm" data-cam="camp">Camp</button>
+    <button class="btn btn-sm" data-cam="top">Top View</button>
+  </footer>
+
+  <div class="hud-hint" id="hud-hint">Drag to rotate • Scroll to zoom • Right-drag to pan</div>
+
+  <script src="scene.js"></script>
+</body>
+</html>
