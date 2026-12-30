@@ -155,30 +155,98 @@
   terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   terrainGeo.computeVertexNormals();
 
+  // ---------------------------------------------------------------------------
+  // Realistic Sky Dome Gradient
+  // ---------------------------------------------------------------------------
+  const skyGeo = new THREE.SphereGeometry(420, 24, 16);
+  const skyMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: {
+      topColor: { value: new THREE.Color(0x3a7ca5) },
+      bottomColor: { value: new THREE.Color(0xc8dce8) },
+      offset: { value: 24 },
+      exponent: { value: 0.62 }
+    },
+    vertexShader: `
+      varying vec3 vWorldPosition;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPosition = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 topColor;
+      uniform vec3 bottomColor;
+      uniform float offset;
+      uniform float exponent;
+      varying vec3 vWorldPosition;
+      void main() {
+        float h = normalize(vWorldPosition + offset).y;
+        gl_FragColor = vec4(mix(bottomColor, topColor, max(pow(max(h, 0.0), exponent), 0.0)), 1.0);
+      }
+    `
+  });
+  scene.add(new THREE.Mesh(skyGeo, skyMat));
+
+  // Subtle procedural micro-grain ground texture for realism
+  function createNoiseTexture() {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 128;
+    const ctx = c.getContext('2d');
+    const img = ctx.createImageData(128, 128);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const v = 225 + Math.floor(Math.random() * 30);
+      img.data[i] = v;
+      img.data[i + 1] = v;
+      img.data[i + 2] = v;
+      img.data[i + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(22, 22);
+    return tex;
+  }
+
   const terrainMesh = new THREE.Mesh(
     terrainGeo,
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, metalness: 0.02 })
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      map: createNoiseTexture(),
+      roughness: 0.96,
+      metalness: 0.02
+    })
   );
   terrainMesh.receiveShadow = true;
   scene.add(terrainMesh);
 
-  // Add scattered boulders on hills for realism
+  // Instanced Boulders (1 draw call instead of 45)
+  const rockGeo = new THREE.DodecahedronGeometry(1, 0);
   const rockMat = new THREE.MeshStandardMaterial({ color: 0x6b6d67, roughness: 0.92, flatShading: true });
-  for (let i = 0; i < 45; i++) {
+  const rockCount = 60;
+  const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
+  rockInst.castShadow = true;
+  rockInst.receiveShadow = true;
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < rockCount; i++) {
     const a = (i * 2.39996) % (Math.PI * 2);
-    const r = 34 + (i % 7) * 14;
+    const r = 34 + (i % 8) * 12.5;
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
     const y = getTerrainHeight(x, z);
-    const s = 0.8 + (i % 5) * 0.45;
-    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), rockMat);
-    rock.position.set(x, y + s * 0.35, z);
-    rock.rotation.set(i, i * 0.7, 0);
-    rock.scale.set(1.2, 0.7, 1.0);
-    rock.castShadow = true;
-    rock.receiveShadow = true;
-    scene.add(rock);
+    const s = 0.75 + (i % 5) * 0.45;
+    dummy.position.set(x, y + s * 0.3, z);
+    dummy.rotation.set(i, i * 0.7, 0);
+    dummy.scale.set(1.2 * s, 0.7 * s, 1.0 * s);
+    dummy.updateMatrix();
+    rockInst.setMatrixAt(i, dummy.matrix);
   }
+  rockInst.instanceMatrix.needsUpdate = true;
+  scene.add(rockInst);
 
   // Camp gravel pad
   const padBase = new THREE.Mesh(
@@ -366,7 +434,7 @@
   buildArmyCamp();
 
   // ---------------------------------------------------------------------------
-  // Forest / Trees
+  // Optimized Instanced Forest (4 draw calls for 240+ trees)
   // ---------------------------------------------------------------------------
   function buildForest() {
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b3626, roughness: 0.95 });
@@ -379,7 +447,8 @@
       return (seed - 1) / 2147483646;
     };
 
-    for (let i = 0; i < 200; i++) {
+    const transforms = [];
+    for (let i = 0; i < 240; i++) {
       const angle = rand() * Math.PI * 2;
       const radius = 30 + rand() * 94;
       const x = Math.cos(angle) * radius;
@@ -395,31 +464,43 @@
         }
       }
       if (tooClose) continue;
-
-      const s = 0.8 + rand() * 0.75;
-      const tree = new THREE.Group();
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2 * s, 0.32 * s, 2.5 * s, 6), trunkMat);
-      trunk.position.y = 1.25 * s;
-      trunk.castShadow = true;
-      tree.add(trunk);
-
-      const mat = rand() > 0.45 ? pineMat1 : pineMat2;
-      const c1 = new THREE.Mesh(new THREE.ConeGeometry(2.2 * s, 4.0 * s, 7), mat);
-      c1.position.y = 3.5 * s;
-      c1.castShadow = true;
-      tree.add(c1);
-      const c2 = new THREE.Mesh(new THREE.ConeGeometry(1.6 * s, 3.4 * s, 7), mat);
-      c2.position.y = 5.4 * s;
-      c2.castShadow = true;
-      tree.add(c2);
-      const c3 = new THREE.Mesh(new THREE.ConeGeometry(0.95 * s, 2.4 * s, 7), mat);
-      c3.position.y = 7.0 * s;
-      c3.castShadow = true;
-      tree.add(c3);
-
-      tree.position.set(x, y - 0.15, z);
-      scene.add(tree);
+      transforms.push({ x, y: y - 0.15, z, s: 0.8 + rand() * 0.8, rot: rand() * Math.PI * 2 });
     }
+
+    const count = transforms.length;
+    const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.2, 0.32, 2.5, 6), trunkMat, count);
+    const c1Inst = new THREE.InstancedMesh(new THREE.ConeGeometry(2.2, 4.0, 7), pineMat1, count);
+    const c2Inst = new THREE.InstancedMesh(new THREE.ConeGeometry(1.6, 3.4, 7), pineMat2, count);
+    const c3Inst = new THREE.InstancedMesh(new THREE.ConeGeometry(0.95, 2.4, 7), pineMat1, count);
+    [trunkInst, c1Inst, c2Inst, c3Inst].forEach((m) => {
+      m.castShadow = true;
+      m.receiveShadow = true;
+      scene.add(m);
+    });
+
+    const dObj = new THREE.Object3D();
+    transforms.forEach((t, i) => {
+      dObj.rotation.set(0, t.rot, 0);
+      dObj.scale.set(t.s, t.s, t.s);
+
+      dObj.position.set(t.x, t.y + 1.25 * t.s, t.z);
+      dObj.updateMatrix();
+      trunkInst.setMatrixAt(i, dObj.matrix);
+
+      dObj.position.set(t.x, t.y + 3.5 * t.s, t.z);
+      dObj.updateMatrix();
+      c1Inst.setMatrixAt(i, dObj.matrix);
+
+      dObj.position.set(t.x, t.y + 5.4 * t.s, t.z);
+      dObj.updateMatrix();
+      c2Inst.setMatrixAt(i, dObj.matrix);
+
+      dObj.position.set(t.x, t.y + 7.0 * t.s, t.z);
+      dObj.updateMatrix();
+      c3Inst.setMatrixAt(i, dObj.matrix);
+    });
+
+    [trunkInst, c1Inst, c2Inst, c3Inst].forEach((m) => { m.instanceMatrix.needsUpdate = true; });
   }
 
   buildForest();
