@@ -544,24 +544,67 @@
     return g;
   }
 
-  // Friendly Camp Soldiers
+  // Friendly Camp Soldiers (guard + patrolling + rapid-response officers)
   [
     { x: 0, z: -12.8, rot: Math.PI },
     { x: -15.6, z: 0, rot: -Math.PI / 2 },
     { x: 5.2, z: 5.2, rot: -0.6 }
-  ].forEach((p) => {
+  ].forEach((p, idx) => {
     const s = createPerson(0x4b5d3a, 0x354229);
     s.position.set(p.x, 0, p.z);
     s.rotation.y = p.rot;
     scene.add(s);
-    soldiers.push({ group: s, mode: 'guard' });
+    soldiers.push({
+      group: s,
+      mode: 'guard',
+      homeX: p.x,
+      homeZ: p.z,
+      targetX: p.x,
+      targetZ: p.z,
+      responding: false,
+      isResponder: idx < 2
+    });
   });
 
   // Two patrolling soldiers
   for (let i = 0; i < 2; i++) {
     const s = createPerson(0x52643f, 0x334028);
     scene.add(s);
-    soldiers.push({ group: s, mode: 'patrol', angle: i * Math.PI, radius: 17, speed: 0.22 });
+    soldiers.push({
+      group: s,
+      mode: 'patrol',
+      angle: i * Math.PI,
+      radius: 17,
+      speed: 0.22,
+      responding: false,
+      isResponder: false
+    });
+  }
+
+  let responseActive = false;
+  let responseTarget = { x: 0, z: 0 };
+
+  function alertOfficers(tx, tz) {
+    responseActive = true;
+    responseTarget = { x: tx, z: tz };
+    const dist = Math.hypot(tx, tz);
+    const dirX = dist > 0.01 ? tx / dist : 0;
+    const dirZ = dist > 0.01 ? tz / dist : 1;
+    // Perpendicular offset so the 2 responding officers spread slightly
+    const perpX = -dirZ;
+    const perpZ = dirX;
+    const deployDist = Math.min(Math.max(dist * 0.55, 22), 54);
+
+    let rIdx = 0;
+    soldiers.forEach((s) => {
+      s.responding = true;
+      if (s.isResponder) {
+        const side = rIdx === 0 ? -3.5 : 3.5;
+        s.targetX = dirX * deployDist + perpX * side;
+        s.targetZ = dirZ * deployDist + perpZ * side;
+        rIdx++;
+      }
+    });
   }
 
   // Single Moveable Gun Person (Shooter)
@@ -771,8 +814,9 @@
 
     const alertBox = document.getElementById('alert-box');
     alertBox.classList.add('active');
-    document.getElementById('alert-title').textContent = 'GUNSHOT DETECTED';
-    document.getElementById('alert-sub').textContent = `Origin: ${name}`;
+    document.getElementById('alert-title').textContent = 'GUNSHOT DETECTED — RESPONDING';
+    document.getElementById('alert-sub').textContent = `Officers moving toward ${name}`;
+    alertOfficers(x, z);
     document.getElementById('val-bearing').textContent = `${String(bearing).padStart(3, '0')}° ${cardinal}`;
     document.getElementById('val-distance').textContent = `${distMeters} m`;
     document.getElementById('val-confidence').textContent = `${conf}%`;
@@ -884,7 +928,22 @@
     if (radarDish) radarDish.rotation.y += dt * 0.9;
 
     soldiers.forEach((s) => {
-      if (s.mode === 'patrol') {
+      if (s.responding && responseActive) {
+        const ty = getTerrainHeight(responseTarget.x, responseTarget.z);
+        if (s.isResponder) {
+          const dx = s.targetX - s.group.position.x;
+          const dz = s.targetZ - s.group.position.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.6) {
+            const speed = 14.5;
+            s.group.position.x += (dx / dist) * speed * dt;
+            s.group.position.z += (dz / dist) * speed * dt;
+            s.group.position.y = getTerrainHeight(s.group.position.x, s.group.position.z);
+          }
+        }
+        // Aim / face toward the gunshot direction
+        s.group.lookAt(responseTarget.x, ty, responseTarget.z);
+      } else if (s.mode === 'patrol') {
         s.angle += dt * s.speed;
         const px = Math.cos(s.angle) * s.radius;
         const pz = Math.sin(s.angle) * s.radius;
